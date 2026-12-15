@@ -10,13 +10,13 @@ use std::{collections::HashSet, sync::Arc, time::Instant};
 use crate::platform::tray::{Tray, TrayCommand};
 use crate::{
     models::{Note, NoteQuery, Scope, WindowGeometry},
-    platform::window_manager::NoteWindows,
+    platform::{autostart, window_manager::NoteWindows},
     state::{self, Notice, NoticeKind, SharedState},
     theme,
     ui::{
         Action, Page,
         dashboard::{self, Filters},
-        sidebar,
+        settings as settings_ui, sidebar,
         toasts::Toasts,
         widgets,
     },
@@ -78,6 +78,8 @@ impl LepikApp {
                 None
             }
         };
+
+        sync_autostart(&shared);
 
         let mut app = Self {
             windows: NoteWindows::new(shared.clone(), icon),
@@ -348,6 +350,75 @@ impl LepikApp {
     }
 }
 
+/// Stav automatického spuštění čteme ze systému (registr / XDG autostart).
+fn sync_autostart(shared: &SharedState) {
+    let enabled = autostart::is_enabled();
+    let mut state = state::lock(shared);
+    if state.settings.launch_at_startup != enabled {
+        state.settings.launch_at_startup = enabled;
+        state.mark_settings_dirty();
+    }
+    if enabled {
+        autostart::repair_if_moved();
+    }
+}
+
+/// Vykreslí stránku nastavení a provede změny, které vyžadují systém.
+fn settings_page(
+    ui: &mut egui::Ui,
+    shared: &SharedState,
+    toasts: &mut Toasts,
+    has_tray: bool,
+    actions: &mut Vec<Action>,
+) {
+    let (mut settings, data_dir) = {
+        let state = state::lock(shared);
+        (
+            state.settings.clone(),
+            state.storage().map(|s| s.dir().to_path_buf()),
+        )
+    };
+    let env = settings_ui::Environment {
+        data_dir: data_dir.as_deref(),
+        has_tray,
+        autostart_supported: autostart::is_supported(),
+    };
+    let out = settings_ui::show(ui, &mut settings, &env, actions);
+
+    let mut changed = out.changed;
+    if let Some(enabled) = out.autostart {
+        match autostart::set_enabled(enabled) {
+            Ok(()) => {
+                settings.launch_at_startup = enabled;
+                changed = true;
+                toasts.success(if enabled {
+                    "Lepík se bude spouštět automaticky."
+                } else {
+                    "Automatické spouštění bylo vypnuto."
+                });
+            }
+            Err(e) => toasts.push(Notice::new(
+                NoticeKind::Error,
+                format!("Automatické spuštění nelze změnit: {e}"),
+            )),
+        }
+    }
+    if changed {
+        let mut state = state::lock(shared);
+        state.settings = settings;
+        state.mark_settings_dirty();
+    }
+    if out.open_data_dir
+        && let Some(dir) = &data_dir
+        && let Err(e) = settings_ui::open_folder(dir)
+    {
+        toasts.push(Notice::new(
+            NoticeKind::Error,
+            format!("Složku nelze otevřít: {e}"),
+        ));
+    }
+}
+
 /// Načte logo (PNG z assets) jako texturu.
 fn load_logo(ctx: &egui::Context) -> Option<TextureHandle> {
     let image = image::load_from_memory(crate::ICON_PNG).ok()?.to_rgba8();
@@ -435,6 +506,7 @@ impl eframe::App for LepikApp {
             (stats, notes)
         };
 
+        let has_tray = self.has_tray();
         let counts = sidebar::SidebarCounts {
             all: stats.total,
             favorites: stats.favorites,
@@ -482,9 +554,12 @@ impl eframe::App for LepikApp {
                                 );
                             }
                             Page::Settings => {
-                                ui.label(
-                                    RichText::new("Nastavení bude brzy k dispozici.")
-                                        .color(theme::TEXT_SECONDARY),
+                                settings_page(
+                                    ui,
+                                    &self.shared,
+                                    &mut self.toasts,
+                                    has_tray,
+                                    &mut actions,
                                 );
                             }
                         }

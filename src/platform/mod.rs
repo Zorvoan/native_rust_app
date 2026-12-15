@@ -1,6 +1,7 @@
 //! Integrace s operačním systémem: okna lístečků (viewporty), nativní Windows API,
 //! ikona v oznamovací oblasti a automatické spuštění.
 
+pub mod autostart;
 #[cfg(windows)]
 pub mod tray;
 #[cfg(windows)]
