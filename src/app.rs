@@ -4,10 +4,12 @@ use eframe::egui::{self, Margin, RichText, TextureHandle};
 use egui_phosphor::regular as icons;
 use uuid::Uuid;
 
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc, time::Instant};
 
+#[cfg(windows)]
+use crate::platform::tray::{Tray, TrayCommand};
 use crate::{
-    models::{Note, NoteQuery, Scope},
+    models::{Note, NoteQuery, Scope, WindowGeometry},
     platform::window_manager::NoteWindows,
     state::{self, Notice, NoticeKind, SharedState},
     theme,
@@ -23,22 +25,183 @@ pub struct LepikApp {
     pending_delete: Option<Uuid>,
     /// Samostatná okna lístečků na ploše.
     windows: NoteWindows,
+    /// Ikona v oznamovací oblasti (jen Windows).
+    #[cfg(windows)]
+    tray: Option<Tray>,
+    /// Je hlavní okno zobrazené? (Lístečky zůstávají na ploše vždy.)
+    main_visible: bool,
+    /// Kolik prvních průchodů ještě vynutit skrytí hlavního okna (start do tray).
+    hide_on_start: u8,
+    /// Uživatel zvolil "Ukončit" – zavření okna už nepřesměrujeme do tray.
+    quitting: bool,
+}
+
+/// Volby spuštění z příkazové řádky / nastavení.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LaunchOptions {
+    /// Spustit se skrytým hlavním oknem (jen lístečky + ikona v tray).
+    pub start_hidden: bool,
 }
 
 impl LepikApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, shared: SharedState) -> Self {
-        theme::install(&cc.egui_ctx);
-        let logo = load_logo(&cc.egui_ctx);
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        shared: SharedState,
+        launch: LaunchOptions,
+    ) -> Self {
+        let ctx = &cc.egui_ctx;
+        theme::install(ctx);
+        // Tmavý systémový titulek hlavního okna (Windows 10/11).
+        ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(egui::SystemTheme::Dark));
+        let logo = load_logo(ctx);
         let icon = eframe::icon_data::from_png_bytes(crate::ICON_PNG)
             .ok()
             .map(Arc::new);
-        Self {
+
+        #[cfg(windows)]
+        let tray = match Tray::new(ctx, crate::ICON_PNG) {
+            Ok(tray) => Some(tray),
+            Err(e) => {
+                tracing::error!("Nelze vytvořit ikonu v oznamovací oblasti: {e}");
+                state::lock(&shared).notify(Notice::new(
+                    NoticeKind::Warning,
+                    "Ikonu v oznamovací oblasti se nepodařilo vytvořit.",
+                ));
+                None
+            }
+        };
+
+        let mut app = Self {
             windows: NoteWindows::new(shared.clone(), icon),
             shared,
             page: Page::default(),
             logo,
             toasts: Toasts::default(),
             pending_delete: None,
+            #[cfg(windows)]
+            tray,
+            main_visible: true,
+            hide_on_start: 0,
+            quitting: false,
+        };
+        // Bez ikony v tray by nebylo jak hlavní okno znovu otevřít.
+        if launch.start_hidden && app.has_tray() {
+            app.hide_on_start = 3;
+            app.main_visible = false;
+        }
+        app
+    }
+
+    /// Je k dispozici ikona v oznamovací oblasti?
+    pub fn has_tray(&self) -> bool {
+        #[cfg(windows)]
+        {
+            self.tray.is_some()
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+
+    fn show_main_window(&mut self, ctx: &egui::Context) {
+        self.main_visible = true;
+        self.hide_on_start = 0;
+        let root = egui::ViewportId::ROOT;
+        ctx.send_viewport_cmd_to(root, egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd_to(root, egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd_to(root, egui::ViewportCommand::Focus);
+        ctx.request_repaint();
+    }
+
+    fn hide_main_window(&mut self, ctx: &egui::Context) {
+        self.remember_main_geometry(ctx);
+        self.main_visible = false;
+        ctx.send_viewport_cmd_to(
+            egui::ViewportId::ROOT,
+            egui::ViewportCommand::Visible(false),
+        );
+    }
+
+    /// Zapamatuje si polohu a velikost hlavního okna pro příští spuštění.
+    fn remember_main_geometry(&self, ctx: &egui::Context) {
+        let info = ctx.input(|i| i.viewport().clone());
+        if info.minimized == Some(true) || info.visible() == Some(false) {
+            return;
+        }
+        let (Some(outer), Some(inner)) = (info.outer_rect, info.inner_rect) else {
+            return;
+        };
+        let geometry = WindowGeometry {
+            x: outer.min.x,
+            y: outer.min.y,
+            width: inner.width(),
+            height: inner.height(),
+        };
+        if geometry.is_valid() {
+            let mut state = state::lock(&self.shared);
+            if state.settings.main_window != Some(geometry) {
+                state.settings.main_window = Some(geometry);
+                state.mark_settings_dirty();
+            }
+        }
+    }
+
+    /// Ukončí celou aplikaci (uloží data a zavře hlavní okno).
+    fn quit(&mut self, ctx: &egui::Context) {
+        tracing::info!("Ukončuji aplikaci");
+        self.quitting = true;
+        self.remember_main_geometry(ctx);
+        state::lock(&self.shared).save_now();
+        ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
+    }
+
+    #[cfg(windows)]
+    fn handle_tray(&mut self, ctx: &egui::Context) {
+        let commands = self.tray.as_ref().map(Tray::poll).unwrap_or_default();
+        for command in commands {
+            tracing::debug!("Tray: {command:?}");
+            match command {
+                TrayCommand::ToggleMain => {
+                    if self.main_visible {
+                        self.hide_main_window(ctx);
+                    } else {
+                        self.show_main_window(ctx);
+                    }
+                }
+                TrayCommand::ShowMain => self.show_main_window(ctx),
+                TrayCommand::NewNote => {
+                    state::lock(&self.shared).create_note();
+                }
+                TrayCommand::ShowAllNotes => {
+                    let mut state = state::lock(&self.shared);
+                    state.notes.show_all();
+                    state.mark_notes_dirty();
+                }
+                TrayCommand::HideAllNotes => {
+                    let mut state = state::lock(&self.shared);
+                    state.notes.hide_all();
+                    state.mark_notes_dirty();
+                }
+                TrayCommand::Quit => self.quit(ctx),
+            }
+        }
+    }
+
+    /// Zavření hlavního okna: s ikonou v tray jen schová okno, jinak ukončí aplikaci.
+    fn handle_close_request(&mut self, ctx: &egui::Context) {
+        if !ctx.input(|i| i.viewport().close_requested()) || self.quitting {
+            return;
+        }
+        let close_to_tray = state::lock(&self.shared).settings.close_to_tray;
+        if close_to_tray && self.has_tray() {
+            ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::CancelClose);
+            self.hide_main_window(ctx);
+            tracing::debug!("Hlavní okno schováno do oznamovací oblasti");
+        } else {
+            self.quitting = true;
+            self.remember_main_geometry(ctx);
+            state::lock(&self.shared).save_now();
         }
     }
 
@@ -186,19 +349,30 @@ fn load_logo(ctx: &egui::Context) -> Option<TextureHandle> {
 
 impl eframe::App for LepikApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        #[cfg(windows)]
+        self.handle_tray(ctx);
+        self.handle_close_request(ctx);
+
+        if self.hide_on_start > 0 {
+            self.hide_on_start -= 1;
+            ctx.send_viewport_cmd_to(
+                egui::ViewportId::ROOT,
+                egui::ViewportCommand::Visible(false),
+            );
+        }
+
         let mut state = state::lock(&self.shared);
         for notice in state.take_notices() {
             self.toasts.push(notice);
         }
-        state.save_if_due(std::time::Instant::now());
+        state.save_if_due(Instant::now());
         if state.is_dirty() {
             ctx.request_repaint_after(state::SAVE_DELAY);
         }
 
         // Okna lístečků otevírá/zavírá průchod UI hlavního okna. Když je hlavní
         // okno skryté, eframe volá jen `logic` – proto si o průchod UI řekneme.
-        let wanted: std::collections::HashSet<Uuid> =
-            state.notes.desktop_ids().into_iter().collect();
+        let wanted: HashSet<Uuid> = state.notes.desktop_ids().into_iter().collect();
         drop(state);
         if wanted != self.windows.open_ids() {
             ctx.send_viewport_cmd_to(
@@ -302,6 +476,7 @@ impl eframe::App for LepikApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         state::lock(&self.shared).save_now();
+        tracing::info!("Data uložena, nashledanou");
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {

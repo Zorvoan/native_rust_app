@@ -85,10 +85,13 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
 
+    let launch = app::LaunchOptions {
+        start_hidden: args.minimized || state.settings.start_minimized,
+    };
     let shared = state.into_shared();
     eframe::run_native(
         APP_NAME,
         options,
-        Box::new(move |cc| Ok(Box::new(app::LepikApp::new(cc, shared)))),
+        Box::new(move |cc| Ok(Box::new(app::LepikApp::new(cc, shared, launch)))),
     )
 }

@@ -221,10 +221,16 @@ pub fn show(ui: &mut Ui, note: &Note, width: f32, actions: &mut Vec<Action>) {
             if widgets::icon_button_font(ui, glyph, font, tip, ink, hover_bg, size).clicked() {
                 actions.push(Action::ToggleCompleted(id));
             }
-            if widgets::icon_button(
+            if note.is_visible {
+                if widgets::icon_button(ui, icons::EYE_SLASH, "Skrýt z plochy", ink, hover_bg, size)
+                    .clicked()
+                {
+                    actions.push(Action::Hide(id));
+                }
+            } else if widgets::icon_button(
                 ui,
                 icons::ARROW_SQUARE_OUT,
-                "Otevřít na ploše",
+                "Zobrazit na ploše",
                 ink,
                 hover_bg,
                 size,
