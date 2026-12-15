@@ -4,8 +4,11 @@ use eframe::egui::{self, Margin, RichText, TextureHandle};
 use egui_phosphor::regular as icons;
 use uuid::Uuid;
 
+use std::sync::Arc;
+
 use crate::{
     models::{Note, NoteQuery, Scope},
+    platform::window_manager::NoteWindows,
     state::{self, Notice, NoticeKind, SharedState},
     theme,
     ui::{Action, Page, dashboard, sidebar, toasts::Toasts, widgets},
@@ -18,13 +21,19 @@ pub struct LepikApp {
     toasts: Toasts,
     /// Lísteček čekající na potvrzení smazání.
     pending_delete: Option<Uuid>,
+    /// Samostatná okna lístečků na ploše.
+    windows: NoteWindows,
 }
 
 impl LepikApp {
     pub fn new(cc: &eframe::CreationContext<'_>, shared: SharedState) -> Self {
         theme::install(&cc.egui_ctx);
         let logo = load_logo(&cc.egui_ctx);
+        let icon = eframe::icon_data::from_png_bytes(crate::ICON_PNG)
+            .ok()
+            .map(Arc::new);
         Self {
+            windows: NoteWindows::new(shared.clone(), icon),
             shared,
             page: Page::default(),
             logo,
@@ -43,9 +52,12 @@ impl LepikApp {
                 tracing::debug!("Nový lísteček {id}");
             }
             Action::Open(id) => {
-                state.update_note(id, |n| {
-                    n.is_visible = true;
-                });
+                drop(state);
+                if self.windows.is_open(id) {
+                    self.windows.focus(ctx, id);
+                } else {
+                    state::lock(&self.shared).update_note(id, |n| n.is_visible = true);
+                }
             }
             Action::Hide(id) => {
                 state.update_note(id, |n| n.is_visible = false);
@@ -182,6 +194,19 @@ impl eframe::App for LepikApp {
         if state.is_dirty() {
             ctx.request_repaint_after(state::SAVE_DELAY);
         }
+
+        // Okna lístečků otevírá/zavírá průchod UI hlavního okna. Když je hlavní
+        // okno skryté, eframe volá jen `logic` – proto si o průchod UI řekneme.
+        let wanted: std::collections::HashSet<Uuid> =
+            state.notes.desktop_ids().into_iter().collect();
+        drop(state);
+        if wanted != self.windows.open_ids() {
+            ctx.send_viewport_cmd_to(
+                egui::ViewportId::ROOT,
+                egui::ViewportCommand::RequestPaintWhileHidden,
+            );
+            ctx.request_repaint();
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -266,6 +291,7 @@ impl eframe::App for LepikApp {
                     });
             });
 
+        self.windows.show(&ctx);
         self.delete_dialog(&ctx, &mut actions);
         self.toasts.show(&ctx, &mut actions);
 

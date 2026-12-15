@@ -2,6 +2,7 @@
 
 pub mod dashboard;
 pub mod note_card;
+pub mod note_window;
 pub mod sidebar;
 pub mod toasts;
 pub mod widgets;

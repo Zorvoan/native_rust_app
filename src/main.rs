@@ -9,6 +9,7 @@
 mod app;
 mod logging;
 mod models;
+mod platform;
 mod state;
 mod storage;
 mod theme;
