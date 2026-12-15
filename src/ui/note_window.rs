@@ -53,8 +53,6 @@ pub fn show(ui: &mut Ui, shared: &SharedState, runtime: &Mutex<WindowRuntime>, i
     // Ctrl+N vytvoří nový lísteček i z okna lístečku.
     let create_new = ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::N));
 
-    sync_window_properties(&ctx, &mut runtime, &note);
-
     // --- Kreslení ---------------------------------------------------------
     let fill = theme::note_fill(note.color);
     let rect = ui.max_rect();
@@ -305,6 +303,7 @@ pub fn show(ui: &mut Ui, shared: &SharedState, runtime: &Mutex<WindowRuntime>, i
         note.touch();
     }
     track_geometry(&info, &runtime, &mut note);
+    sync_window_properties(&ctx, &mut runtime, &note);
 
     if close {
         note.is_visible = false;
@@ -335,16 +334,55 @@ pub fn show(ui: &mut Ui, shared: &SharedState, runtime: &Mutex<WindowRuntime>, i
 
 /// Promítne stav lístečku do vlastností okna (titulek, vždy navrchu).
 fn sync_window_properties(ctx: &egui::Context, runtime: &mut WindowRuntime, note: &Note) {
+    // Na Windows nejdřív dohledáme nativní HWND podle jedinečného počátečního
+    // titulku – proto titulek měníme až potom.
+    #[cfg(windows)]
+    let ready_for_title = {
+        use crate::platform::win32;
+        if let Some(handle) = runtime.native_handle
+            && !win32::is_window(handle)
+        {
+            runtime.native_handle = None;
+        }
+        if runtime.native_handle.is_none() && runtime.applied_title.is_none() {
+            if let Some(handle) = win32::find_own_window(&window_manager::initial_title(note.id)) {
+                tracing::debug!("Okno lístečku {} má HWND {handle:#x}", note.id);
+                win32::apply_rounded_corners(handle);
+                runtime.native_handle = Some(handle);
+                runtime.applied_pinned = None; // vynutí nativní nastavení níže
+            }
+        }
+        runtime.native_handle.is_some() || runtime.frames > 10
+    };
+    #[cfg(not(windows))]
+    let ready_for_title = true;
+
     let title = window_manager::display_title(note);
-    if runtime.applied_title.as_deref() != Some(title.as_str()) {
+    if ready_for_title && runtime.applied_title.as_deref() != Some(title.as_str()) {
         ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
         runtime.applied_title = Some(title);
     }
+
     if runtime.applied_pinned != Some(note.is_pinned) {
+        // Multiplatformně přes winit (na Windows interně SetWindowPos) ...
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(window_manager::window_level(
             note.is_pinned,
         )));
+        // ... a na Windows navíc přímo přes Win32 API: SetWindowPos(HWND_TOPMOST).
+        #[cfg(windows)]
+        if let Some(handle) = runtime.native_handle {
+            crate::platform::win32::set_topmost(handle, note.is_pinned);
+        }
         runtime.applied_pinned = Some(note.is_pinned);
+        tracing::debug!(
+            "Lísteček {} je {}",
+            note.id,
+            if note.is_pinned {
+                "vždy navrchu"
+            } else {
+                "v normální vrstvě"
+            }
+        );
     }
 }
 
