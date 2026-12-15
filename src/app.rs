@@ -28,6 +28,8 @@ use crate::{
 pub struct LepikApp {
     shared: SharedState,
     page: Page,
+    /// Stránka a čas jejího zobrazení — pro jemný fade při přepnutí.
+    page_fade: (Page, f64),
     logo: Option<TextureHandle>,
     toasts: Toasts,
     /// Lísteček čekající na potvrzení smazání.
@@ -55,6 +57,21 @@ pub struct LaunchOptions {
 }
 
 impl LepikApp {
+    /// Průhlednost obsahu stránky (0 → 1) krátce po jejím přepnutí.
+    fn page_fade(&mut self, ctx: &egui::Context) -> f32 {
+        const DURATION: f64 = 0.16;
+        let now = ctx.input(|i| i.time);
+        if self.page_fade.0 != self.page {
+            self.page_fade = (self.page, now);
+        }
+        let t = ((now - self.page_fade.1) / DURATION).clamp(0.0, 1.0) as f32;
+        if t < 1.0 {
+            ctx.request_repaint();
+        }
+        // ease-out
+        1.0 - (1.0 - t).powi(3)
+    }
+
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         shared: SharedState,
@@ -88,6 +105,7 @@ impl LepikApp {
             windows: NoteWindows::new(shared.clone(), icon),
             shared,
             page: Page::default(),
+            page_fade: (Page::default(), f64::NEG_INFINITY),
             logo,
             toasts: Toasts::default(),
             pending_delete: None,
@@ -553,10 +571,12 @@ impl eframe::App for LepikApp {
                     dashboard::toolbar(ui, &mut self.filters, notes.len());
                 }
                 ui.add_space(22.0);
+                let fade = self.page_fade(&ctx);
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        ui.add_space(4.0);
+                        ui.set_opacity(fade);
+                        ui.add_space(4.0 + (1.0 - fade) * 8.0);
                         // Místo pro plovoucí scrollbar vpravo.
                         ui.set_max_width(ui.available_width() - 12.0);
                         match self.page {

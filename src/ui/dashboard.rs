@@ -162,6 +162,8 @@ pub fn search_box(ui: &mut Ui, text: &mut String) -> egui::Response {
                                 .color(theme::TEXT_MUTED),
                         )
                         .font(egui::FontSelection::FontId(theme::regular(14.0)))
+                        .align(egui::Align2::LEFT_CENTER)
+                        .min_size(egui::vec2(0.0, 34.0))
                         .desired_width(ui.available_width() - clear_w),
                 );
                 if !text.is_empty()
