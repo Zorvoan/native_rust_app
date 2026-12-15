@@ -3,20 +3,23 @@
 use eframe::egui::{self, Margin, RichText, TextureHandle};
 
 use crate::{
+    state::{self, SharedState},
     theme,
     ui::{Page, sidebar},
 };
 
 pub struct LepikApp {
+    shared: SharedState,
     page: Page,
     logo: Option<TextureHandle>,
 }
 
 impl LepikApp {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, shared: SharedState) -> Self {
         theme::install(&cc.egui_ctx);
         let logo = load_logo(&cc.egui_ctx);
         Self {
+            shared,
             page: Page::default(),
             logo,
         }
@@ -33,7 +36,13 @@ fn load_logo(ctx: &egui::Context) -> Option<TextureHandle> {
 
 impl eframe::App for LepikApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        if let Some(page) = sidebar::show(ui, self.logo.as_ref(), self.page, Default::default()) {
+        let stats = state::lock(&self.shared).notes.stats();
+        let counts = sidebar::SidebarCounts {
+            all: stats.total,
+            favorites: stats.favorites,
+            archived: stats.archived,
+        };
+        if let Some(page) = sidebar::show(ui, self.logo.as_ref(), self.page, counts) {
             self.page = page;
         }
 
@@ -50,6 +59,10 @@ impl eframe::App for LepikApp {
                         .color(theme::TEXT),
                 );
             });
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        state::lock(&self.shared).save_now();
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
