@@ -9,7 +9,25 @@
 use std::path::PathBuf;
 
 use eframe::egui;
-use lepik::{APP_NAME, ICON_PNG, app, logging, state::AppState, storage::JsonStorage};
+use lepik::{
+    APP_NAME, ICON_PNG, app, logging,
+    platform::single_instance::{self, Acquire},
+    state::AppState,
+    storage::JsonStorage,
+};
+
+const ALREADY_RUNNING: &str =
+    "Lepík už běží.\n\nNajdete ho v oznamovací oblasti vpravo dole (vedle hodin).";
+
+#[cfg(windows)]
+fn notify_already_running() {
+    lepik::platform::win32::message_box(APP_NAME, ALREADY_RUNNING);
+}
+
+#[cfg(not(windows))]
+fn notify_already_running() {
+    eprintln!("{ALREADY_RUNNING}");
+}
 
 /// Parametry příkazové řádky.
 #[derive(Debug, Default)]
@@ -45,6 +63,21 @@ fn main() -> eframe::Result<()> {
         env!("CARGO_PKG_VERSION"),
         data_dir.display()
     );
+
+    let _ = std::fs::create_dir_all(&data_dir);
+    // Jen jedna instance nad stejnými daty – jinak by si přepisovaly soubor.
+    let _instance_lock = match single_instance::acquire(&data_dir) {
+        Acquire::Acquired(lock) => Some(lock),
+        Acquire::AlreadyRunning => {
+            tracing::warn!("Lepík už běží – končím");
+            notify_already_running();
+            return Ok(());
+        }
+        Acquire::Unavailable(e) => {
+            tracing::warn!("Nelze ověřit běžící instanci: {e}");
+            None
+        }
+    };
 
     let storage = JsonStorage::open(&data_dir)
         .inspect_err(|e| tracing::error!("Nelze otevřít datovou složku: {e}"))

@@ -155,6 +155,28 @@ impl NoteCollection {
         (Note::DEFAULT_X + STEP * k, Note::DEFAULT_Y + STEP * k)
     }
 
+    /// Srovná lístečky na ploše kaskádovitě od levého horního rohu hlavní
+    /// obrazovky (záchrana lístečků, které se ocitly mimo obrazovku).
+    /// Vrací nové pozice zobrazených lístečků.
+    pub fn arrange_on_screen(&mut self) -> Vec<(Uuid, f32, f32)> {
+        const STEP: f32 = 34.0;
+        const PER_COLUMN: usize = 8;
+        let mut moved = Vec::new();
+        for (i, note) in self
+            .notes
+            .iter_mut()
+            .filter(|n| n.is_on_desktop())
+            .enumerate()
+        {
+            let column = (i / PER_COLUMN) as f32;
+            let row = (i % PER_COLUMN) as f32;
+            note.position_x = Note::DEFAULT_X + column * (Note::DEFAULT_WIDTH + 24.0) + row * STEP;
+            note.position_y = Note::DEFAULT_Y + row * STEP;
+            moved.push((note.id, note.position_x, note.position_y));
+        }
+        moved
+    }
+
     /// ID lístečků, které mají mít otevřené okno na ploše.
     pub fn desktop_ids(&self) -> Vec<Uuid> {
         self.notes
@@ -227,9 +249,9 @@ impl NoteCollection {
 
         let title_key = |n: &Note| super::note::normalize(n.display_title());
         match q.sort {
-            SortOrder::NewestFirst => result.sort_by(|a, b| b.created_at.cmp(&a.created_at)),
-            SortOrder::OldestFirst => result.sort_by(|a, b| a.created_at.cmp(&b.created_at)),
-            SortOrder::RecentlyUpdated => result.sort_by(|a, b| b.updated_at.cmp(&a.updated_at)),
+            SortOrder::NewestFirst => result.sort_by_key(|n| std::cmp::Reverse(n.created_at)),
+            SortOrder::OldestFirst => result.sort_by_key(|n| n.created_at),
+            SortOrder::RecentlyUpdated => result.sort_by_key(|n| std::cmp::Reverse(n.updated_at)),
             SortOrder::TitleAsc => result.sort_by_cached_key(|n| title_key(n)),
             SortOrder::TitleDesc => {
                 result.sort_by_cached_key(|n| title_key(n));
@@ -391,6 +413,28 @@ mod tests {
         assert!(c.desktop_ids().is_empty());
         assert_eq!(c.show_all(), 3, "archivované se nezobrazí");
         assert_eq!(c.desktop_ids().len(), 3);
+    }
+
+    #[test]
+    fn arrange_moves_only_desktop_notes() {
+        let mut c = sample();
+        let archived = c.query(&NoteQuery {
+            scope: Scope::Archived,
+            ..Default::default()
+        })[0]
+            .id;
+        for n in c.notes.iter_mut() {
+            n.position_x = 50_000.0;
+        }
+        let moved = c.arrange_on_screen();
+        assert_eq!(moved.len(), 3);
+        assert!(moved.iter().all(|(_, x, y)| *x < 2000.0 && *y < 2000.0));
+        assert_eq!(c.get(archived).unwrap().position_x, 50_000.0);
+        let positions: std::collections::HashSet<_> = moved
+            .iter()
+            .map(|(_, x, y)| (*x as i32, *y as i32))
+            .collect();
+        assert_eq!(positions.len(), 3, "lístečky se nepřekrývají");
     }
 
     #[test]

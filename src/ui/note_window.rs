@@ -6,9 +6,9 @@
 use std::{sync::Mutex, time::Instant};
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, CursorIcon, FontSelection, Layout, Margin,
-    PointerButton, Rect, ResizeDirection, RichText, Sense, Stroke, TextEdit, Ui, UiBuilder,
-    ViewportCommand, ViewportId, pos2, vec2,
+    self, Align, Color32, CornerRadius, CursorIcon, FontSelection, Layout, Margin, PointerButton,
+    Rect, ResizeDirection, RichText, Sense, Stroke, TextEdit, Ui, UiBuilder, ViewportCommand,
+    ViewportId, pos2, vec2,
 };
 use egui_phosphor::regular as icons;
 use uuid::Uuid;
@@ -344,13 +344,14 @@ fn sync_window_properties(ctx: &egui::Context, runtime: &mut WindowRuntime, note
         {
             runtime.native_handle = None;
         }
-        if runtime.native_handle.is_none() && runtime.applied_title.is_none() {
-            if let Some(handle) = win32::find_own_window(&window_manager::initial_title(note.id)) {
-                tracing::debug!("Okno lístečku {} má HWND {handle:#x}", note.id);
-                win32::apply_rounded_corners(handle);
-                runtime.native_handle = Some(handle);
-                runtime.applied_pinned = None; // vynutí nativní nastavení níže
-            }
+        if runtime.native_handle.is_none()
+            && runtime.applied_title.is_none()
+            && let Some(handle) = win32::find_own_window(&window_manager::initial_title(note.id))
+        {
+            tracing::debug!("Okno lístečku {} má HWND {handle:#x}", note.id);
+            win32::apply_rounded_corners(handle);
+            runtime.native_handle = Some(handle);
+            runtime.applied_pinned = None; // vynutí nativní nastavení níže
         }
         runtime.native_handle.is_some() || runtime.frames > 10
     };

@@ -150,6 +150,15 @@ pub fn show(
                 actions.push(Action::HideAll);
             }
         });
+        ui.add_space(12.0);
+        description(
+            ui,
+            "Ztratil se lísteček mimo obrazovku (např. po odpojení monitoru)? Srovnejte lístečky zpět na hlavní obrazovku.",
+        );
+        ui.add_space(8.0);
+        if widgets::ghost_button(ui, icons::SQUARES_FOUR, "Srovnat lístečky").clicked() {
+            actions.push(Action::ArrangeNotes);
+        }
     });
 
     // --- Data ------------------------------------------------------------

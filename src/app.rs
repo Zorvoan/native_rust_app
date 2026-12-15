@@ -10,7 +10,10 @@ use std::{collections::HashSet, sync::Arc, time::Instant};
 use crate::platform::tray::{Tray, TrayCommand};
 use crate::{
     models::{Note, NoteQuery, Scope, WindowGeometry},
-    platform::{autostart, window_manager::NoteWindows},
+    platform::{
+        autostart,
+        window_manager::{self, NoteWindows},
+    },
     state::{self, Notice, NoticeKind, SharedState},
     theme,
     ui::{
@@ -115,6 +118,7 @@ impl LepikApp {
         }
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn show_main_window(&mut self, ctx: &egui::Context) {
         self.main_visible = true;
         self.hide_on_start = 0;
@@ -159,6 +163,7 @@ impl LepikApp {
     }
 
     /// Ukončí celou aplikaci (uloží data a zavře hlavní okno).
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn quit(&mut self, ctx: &egui::Context) {
         tracing::info!("Ukončuji aplikaci");
         self.quitting = true;
@@ -282,6 +287,20 @@ impl LepikApp {
                 state.mark_notes_dirty();
                 drop(state);
                 self.toasts.info(format!("Skryto lístečků: {n}"));
+            }
+            Action::ArrangeNotes => {
+                let moved = state.notes.arrange_on_screen();
+                state.mark_notes_dirty();
+                drop(state);
+                // Otevřená okna přesuneme hned (builder okna se po otevření nemění).
+                for (id, x, y) in &moved {
+                    ctx.send_viewport_cmd_to(
+                        window_manager::viewport_id(*id),
+                        egui::ViewportCommand::OuterPosition(egui::pos2(*x, *y)),
+                    );
+                }
+                self.toasts
+                    .info(format!("Srovnáno lístečků na obrazovce: {}", moved.len()));
             }
             Action::Navigate(page) => self.page = page,
         }

@@ -64,5 +64,7 @@ pub enum Action {
     Undo(Box<Note>),
     ShowAll,
     HideAll,
+    /// Přesune všechny lístečky na ploše zpět na hlavní obrazovku.
+    ArrangeNotes,
     Navigate(Page),
 }

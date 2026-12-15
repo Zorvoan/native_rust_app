@@ -2,6 +2,7 @@
 //! ikona v oznamovací oblasti a automatické spuštění.
 
 pub mod autostart;
+pub mod single_instance;
 #[cfg(windows)]
 pub mod tray;
 #[cfg(windows)]
