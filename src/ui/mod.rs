@@ -1,0 +1,38 @@
+//! Uživatelské rozhraní hlavního okna a oken lístečků.
+
+pub mod sidebar;
+pub mod widgets;
+
+/// Stránky hlavního okna dostupné ze sidebaru.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Page {
+    #[default]
+    Overview,
+    AllNotes,
+    Favorites,
+    Archived,
+    Settings,
+}
+
+impl Page {
+    pub fn title(self) -> &'static str {
+        match self {
+            Page::Overview => "Přehled",
+            Page::AllNotes => "Všechny lístečky",
+            Page::Favorites => "Oblíbené",
+            Page::Archived => "Archivované",
+            Page::Settings => "Nastavení",
+        }
+    }
+
+    pub fn icon(self) -> &'static str {
+        use egui_phosphor::regular as icons;
+        match self {
+            Page::Overview => icons::HOUSE,
+            Page::AllNotes => icons::SQUARES_FOUR,
+            Page::Favorites => icons::STAR,
+            Page::Archived => icons::ARCHIVE,
+            Page::Settings => icons::GEAR_SIX,
+        }
+    }
+}
