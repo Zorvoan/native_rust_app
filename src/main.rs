@@ -6,23 +6,10 @@
 // V release buildu na Windows nechceme konzolové okno.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod app;
-mod logging;
-mod models;
-mod platform;
-mod state;
-mod storage;
-mod theme;
-mod ui;
-
 use std::path::PathBuf;
 
 use eframe::egui;
-
-use crate::{state::AppState, storage::JsonStorage};
-
-pub const APP_NAME: &str = "Lepík";
-pub const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
+use lepik::{APP_NAME, ICON_PNG, app, logging, state::AppState, storage::JsonStorage};
 
 /// Parametry příkazové řádky.
 #[derive(Debug, Default)]

@@ -457,3 +457,21 @@ mod tests {
         assert_eq!(czech_date(date), "úterý 15. prosince 2026");
     }
 }
+
+#[cfg(test)]
+mod filter_tests {
+    use super::*;
+
+    #[test]
+    fn filters_activity() {
+        let mut f = Filters::default();
+        assert!(!f.is_active());
+        f.search = "   ".into();
+        assert!(!f.is_active(), "samé mezery nejsou filtr");
+        f.search = "x".into();
+        assert!(f.is_active());
+        f.search.clear();
+        f.color = Some(NoteColor::Blue);
+        assert!(f.is_active());
+    }
+}

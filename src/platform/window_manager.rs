@@ -170,3 +170,34 @@ impl NoteWindows {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::NoteColor;
+
+    #[test]
+    fn viewport_ids_are_stable_and_distinct() {
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        assert_eq!(viewport_id(a), viewport_id(a));
+        assert_ne!(viewport_id(a), viewport_id(b));
+        assert_ne!(viewport_id(a), ViewportId::ROOT);
+    }
+
+    #[test]
+    fn initial_title_is_unique_per_note() {
+        let note = Note::new("x", NoteColor::Yellow);
+        let title = initial_title(note.id);
+        assert!(title.starts_with("lepik-note-"));
+        assert!(title.ends_with(&note.id.simple().to_string()));
+    }
+
+    #[test]
+    fn display_title_and_level() {
+        let note = Note::new("", NoteColor::Yellow);
+        assert_eq!(display_title(&note), "Bez názvu – Lepík");
+        assert_eq!(window_level(true), WindowLevel::AlwaysOnTop);
+        assert_eq!(window_level(false), WindowLevel::Normal);
+    }
+}

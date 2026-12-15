@@ -216,3 +216,17 @@ pub fn repair_if_moved() {
         let _ = imp::write(&current);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_line_is_quoted_and_has_argument() {
+        let cmd = command_line(true).unwrap();
+        assert!(cmd.starts_with('"'));
+        assert!(cmd.ends_with(MINIMIZED_ARG));
+        let plain = command_line(false).unwrap();
+        assert!(plain.ends_with('"'));
+    }
+}
