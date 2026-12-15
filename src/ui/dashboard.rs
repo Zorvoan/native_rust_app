@@ -6,9 +6,29 @@ use egui_phosphor::regular as icons;
 
 use super::{Action, Page, note_card, widgets};
 use crate::{
-    models::{Note, NoteStats},
+    models::{Note, NoteColor, NoteStats, SortOrder},
     theme,
 };
+
+/// Stav vyhledávání a filtrů v hlavním okně.
+#[derive(Debug, Clone, Default)]
+pub struct Filters {
+    pub search: String,
+    pub color: Option<NoteColor>,
+    pub sort: SortOrder,
+}
+
+impl Filters {
+    /// Je aktivní nějaký filtr (hledání nebo barva)?
+    pub fn is_active(&self) -> bool {
+        !self.search.trim().is_empty() || self.color.is_some()
+    }
+}
+
+/// ID vyhledávacího pole (pro Ctrl+F).
+pub fn search_id() -> egui::Id {
+    egui::Id::unique("lepik-search")
+}
 
 /// Pozdrav podle denní doby.
 pub fn greeting(hour: u32) -> &'static str {
@@ -54,7 +74,7 @@ pub fn czech_date(date: chrono::NaiveDate) -> String {
 }
 
 /// Hlavička stránky: nadpis, podnadpis a tlačítko pro nový lísteček.
-pub fn header(ui: &mut Ui, page: Page, actions: &mut Vec<Action>) {
+pub fn header(ui: &mut Ui, page: Page, filters: &mut Filters, actions: &mut Vec<Action>) {
     let now = Local::now();
     let (title, subtitle) = match page {
         Page::Overview => (
@@ -98,8 +118,126 @@ pub fn header(ui: &mut Ui, page: Page, actions: &mut Vec<Action>) {
                 {
                     actions.push(Action::NewNote);
                 }
+                ui.add_space(6.0);
+                if search_box(ui, &mut filters.search).changed()
+                    && page == Page::Overview
+                    && !filters.search.trim().is_empty()
+                {
+                    // Hledání z přehledu přepne na seznam všech lístečků.
+                    actions.push(Action::Navigate(Page::AllNotes));
+                }
             });
         }
+    });
+}
+
+/// Vyhledávací pole s ikonou lupy a tlačítkem pro smazání.
+pub fn search_box(ui: &mut Ui, text: &mut String) -> egui::Response {
+    let focused = ui.memory(|m| m.has_focus(search_id()));
+    let t = ui
+        .ctx()
+        .animate_bool_with_time(search_id().with("focus"), focused, 0.15);
+    let stroke_color = theme::BORDER.lerp_to_gamma(theme::ACCENT, t);
+    let inner = egui::Frame::new()
+        .fill(theme::INPUT)
+        .stroke(egui::Stroke::new(1.0, stroke_color))
+        .corner_radius(egui::CornerRadius::same(theme::RADIUS_MD))
+        .inner_margin(egui::Margin::symmetric(10, 0))
+        .show(ui, |ui| {
+            ui.set_height(36.0);
+            ui.set_width(260.0);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.label(
+                    RichText::new(icons::MAGNIFYING_GLASS)
+                        .font(theme::regular(16.0))
+                        .color(theme::TEXT_SECONDARY),
+                );
+                let clear_w = if text.is_empty() { 0.0 } else { 26.0 };
+                let mut response = ui.add(
+                    egui::TextEdit::singleline(text)
+                        .id(search_id())
+                        .frame(egui::Frame::NONE)
+                        .hint_text(
+                            RichText::new("Hledat v lístečcích…  (Ctrl+F)")
+                                .color(theme::TEXT_MUTED),
+                        )
+                        .font(egui::FontSelection::FontId(theme::regular(14.0)))
+                        .desired_width(ui.available_width() - clear_w),
+                );
+                if !text.is_empty()
+                    && widgets::icon_button(
+                        ui,
+                        icons::X,
+                        "Vymazat hledání",
+                        theme::TEXT_SECONDARY,
+                        theme::SURFACE_HOVER,
+                        22.0,
+                    )
+                    .clicked()
+                {
+                    text.clear();
+                    response.mark_changed();
+                }
+                if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    text.clear();
+                    response.mark_changed();
+                }
+                response
+            })
+            .inner
+        });
+    inner.inner
+}
+
+/// Panel filtrů nad seznamem: barvy a řazení.
+pub fn toolbar(ui: &mut Ui, filters: &mut Filters, shown: usize) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.label(
+            RichText::new(icons::FUNNEL)
+                .font(theme::regular(16.0))
+                .color(theme::TEXT_SECONDARY),
+        );
+        ui.add_space(2.0);
+        if widgets::chip(ui, "Všechny barvy", filters.color.is_none()).clicked() {
+            filters.color = None;
+        }
+        ui.add_space(4.0);
+        for color in NoteColor::ALL {
+            let selected = filters.color == Some(color);
+            if widgets::color_dot(ui, theme::note_fill(color), selected, 24.0, color.label())
+                .clicked()
+            {
+                filters.color = if selected { None } else { Some(color) };
+            }
+        }
+
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            egui::ComboBox::from_id_salt("lepik-sort")
+                .selected_text(
+                    RichText::new(format!(
+                        "{}  {}",
+                        icons::SORT_ASCENDING,
+                        filters.sort.label()
+                    ))
+                    .font(theme::regular(13.5)),
+                )
+                .width(200.0)
+                .show_ui(ui, |ui| {
+                    for order in SortOrder::ALL {
+                        ui.selectable_value(&mut filters.sort, order, order.label());
+                    }
+                });
+            ui.label(
+                RichText::new(match shown {
+                    1 => "1 lísteček".to_owned(),
+                    2..=4 => format!("{shown} lístečky"),
+                    _ => format!("{shown} lístečků"),
+                })
+                .font(theme::regular(13.0))
+                .color(theme::TEXT_SECONDARY),
+            );
+        });
     });
 }
 

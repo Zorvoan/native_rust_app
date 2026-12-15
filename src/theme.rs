@@ -59,7 +59,7 @@ pub fn note_fill_dark(color: NoteColor, amount: f32) -> Color32 {
 pub const RADIUS_SM: u8 = 6;
 pub const RADIUS_MD: u8 = 10;
 pub const RADIUS_LG: u8 = 14;
-pub const SIDEBAR_WIDTH: f32 = 236.0;
+pub const SIDEBAR_WIDTH: f32 = 252.0;
 
 pub fn card_shadow(strength: f32) -> Shadow {
     let s = strength.clamp(0.0, 1.0);

@@ -13,7 +13,13 @@ use crate::{
     platform::window_manager::NoteWindows,
     state::{self, Notice, NoticeKind, SharedState},
     theme,
-    ui::{Action, Page, dashboard, sidebar, toasts::Toasts, widgets},
+    ui::{
+        Action, Page,
+        dashboard::{self, Filters},
+        sidebar,
+        toasts::Toasts,
+        widgets,
+    },
 };
 
 pub struct LepikApp {
@@ -23,6 +29,8 @@ pub struct LepikApp {
     toasts: Toasts,
     /// Lísteček čekající na potvrzení smazání.
     pending_delete: Option<Uuid>,
+    /// Vyhledávání, filtr barvy a řazení.
+    filters: Filters,
     /// Samostatná okna lístečků na ploše.
     windows: NoteWindows,
     /// Ikona v oznamovací oblasti (jen Windows).
@@ -78,6 +86,7 @@ impl LepikApp {
             logo,
             toasts: Toasts::default(),
             pending_delete: None,
+            filters: Filters::default(),
             #[cfg(windows)]
             tray,
             main_visible: true,
@@ -390,6 +399,12 @@ impl eframe::App for LepikApp {
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::N)) {
             actions.push(Action::NewNote);
         }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+            if self.page == Page::Settings {
+                self.page = Page::AllNotes;
+            }
+            ctx.memory_mut(|m| m.request_focus(dashboard::search_id()));
+        }
 
         // Data pro vykreslení si zkopírujeme, aby zámek nebyl držen během UI.
         let (stats, notes): (_, Vec<Note>) = {
@@ -407,7 +422,9 @@ impl eframe::App for LepikApp {
                         .notes
                         .query(&NoteQuery {
                             scope,
-                            ..Default::default()
+                            text: self.filters.search.clone(),
+                            color: self.filters.color,
+                            sort: self.filters.sort,
                         })
                         .into_iter()
                         .cloned()
@@ -439,7 +456,11 @@ impl eframe::App for LepikApp {
                     }),
             )
             .show(ui, |ui| {
-                dashboard::header(ui, self.page, &mut actions);
+                dashboard::header(ui, self.page, &mut self.filters, &mut actions);
+                if matches!(self.page, Page::AllNotes | Page::Favorites | Page::Archived) {
+                    ui.add_space(18.0);
+                    dashboard::toolbar(ui, &mut self.filters, notes.len());
+                }
                 ui.add_space(22.0);
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
@@ -452,7 +473,13 @@ impl eframe::App for LepikApp {
                                 dashboard::overview(ui, &notes, &stats, &mut actions);
                             }
                             Page::AllNotes | Page::Favorites | Page::Archived => {
-                                dashboard::note_list(ui, self.page, &notes, false, &mut actions);
+                                dashboard::note_list(
+                                    ui,
+                                    self.page,
+                                    &notes,
+                                    self.filters.is_active(),
+                                    &mut actions,
+                                );
                             }
                             Page::Settings => {
                                 ui.label(
