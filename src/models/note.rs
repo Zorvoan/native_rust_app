@@ -141,13 +141,15 @@ impl Note {
         if t.is_empty() { "Bez názvu" } else { t }
     }
 
-    /// Zkrácený náhled obsahu na jeden odstavec (bílé znaky sloučeny).
+    /// Zkrácený náhled obsahu: zachová řádky, ale sloučí mezery a vynechá prázdné řádky.
     pub fn preview(&self, max_chars: usize) -> String {
         let collapsed = self
             .content
-            .split_whitespace()
+            .lines()
+            .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|line| !line.is_empty())
             .collect::<Vec<_>>()
-            .join(" ");
+            .join("\n");
         if collapsed.chars().count() <= max_chars {
             collapsed
         } else {
@@ -301,7 +303,7 @@ mod tests {
     fn preview_collapses_whitespace_and_truncates() {
         let mut note = Note::new("", NoteColor::Yellow);
         note.content = "První řádek\n\n   druhý   řádek".into();
-        assert_eq!(note.preview(100), "První řádek druhý řádek");
+        assert_eq!(note.preview(100), "První řádek\ndruhý řádek");
         let short = note.preview(8);
         assert!(short.ends_with('…'));
         assert!(short.chars().count() <= 8);
