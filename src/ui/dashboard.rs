@@ -180,7 +180,10 @@ pub fn search_box(ui: &mut Ui, text: &mut String) -> egui::Response {
                     text.clear();
                     response.mark_changed();
                 }
-                if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                // TextEdit při Esc sám odevzdá fokus, proto stačí i `lost_focus`.
+                if (response.has_focus() || response.lost_focus())
+                    && ui.input(|i| i.key_pressed(egui::Key::Escape))
+                {
                     text.clear();
                     response.mark_changed();
                 }

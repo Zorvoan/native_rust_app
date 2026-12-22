@@ -92,8 +92,13 @@ pub fn show(ui: &mut Ui, shared: &SharedState, runtime: &Mutex<WindowRuntime>, i
         ui.scope_id().with("lepik-drag"),
         Sense::click_and_drag(),
     );
+    let drag = drag.on_hover_cursor(egui::CursorIcon::Grab);
     if drag.drag_started_by(PointerButton::Primary) {
         ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+        // Přesun teď vede systém (správce oken) a uvolnění tlačítka do okna
+        // nepřijde – bez tohohle by egui považovalo hlavičku dál za taženou
+        // a další stisk v lístečku by se ztratil.
+        ctx.stop_dragging();
     }
     if drag.double_clicked() {
         runtime.palette_open = !runtime.palette_open;
@@ -165,15 +170,29 @@ pub fn show(ui: &mut Ui, shared: &SharedState, runtime: &Mutex<WindowRuntime>, i
                 // Nový prázdný lísteček: rovnou můžeme psát název.
                 ui.memory_mut(|m| m.request_focus(title_id));
             }
+            // Pole nadpisu je jen tak široké jako text: zbytek hlavičky zůstává
+            // volný pro přetahování okna.
+            let title_font = theme::semibold(15.5);
+            let measured = if note.title.is_empty() {
+                "Název lístečku".to_owned()
+            } else {
+                note.title.clone()
+            };
+            let text_width = ui
+                .painter()
+                .layout_no_wrap(measured, title_font.clone(), ink)
+                .size()
+                .x;
+            let title_width = (text_width + 14.0).clamp(60.0, ui.available_width());
             let response = ui.add(
                 TextEdit::singleline(&mut note.title)
                     .id(title_id)
                     .frame(egui::Frame::NONE)
-                    .font(FontSelection::FontId(theme::semibold(15.5)))
+                    .font(FontSelection::FontId(title_font))
                     .text_color(ink)
                     .hint_text(RichText::new("Název lístečku").color(ink.gamma_multiply(0.4)))
                     .char_limit(Note::MAX_TITLE_CHARS)
-                    .desired_width(ui.available_width())
+                    .desired_width(title_width)
                     .margin(Margin::symmetric(4, 2)),
             );
             if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
@@ -483,6 +502,8 @@ fn resize_handles(ui: &mut Ui, ctx: &egui::Context, rect: Rect, color: NoteColor
         }
         if response.drag_started_by(PointerButton::Primary) {
             ctx.send_viewport_cmd(ViewportCommand::BeginResize(direction));
+            // Tah teď vede správce oken a uvolnění tlačítka k nám už nedorazí.
+            ctx.stop_dragging();
         }
     }
 
